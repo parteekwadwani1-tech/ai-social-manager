@@ -1,0 +1,23 @@
+name: 24/7 AI Social Media Agent
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+jobs:
+  run-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Code Load Karein
+        uses: actions/checkout@v4
+
+      - name: Video Tools Install Karein
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg python3
+
+      - name: AI Agent Chalayein
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 agent.py
