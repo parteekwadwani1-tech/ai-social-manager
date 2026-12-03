@@ -34,9 +34,10 @@ prompt = """
 Create 1 viral short video concept about AI productivity.
 Return strictly valid JSON (no markdown fences) with these exact keys:
 {
-  "title": "short catchy title (max 7 words)",
-  "hook": "1 punchy opening line",
-  "voiceover_text": "clear 20-30 second spoken script in simple Hindi/Hinglish or English",
+  "title": "short catchy title (max 6 words)",
+  "hook": "1 punchy opening line (max 10 words)",
+  "steps": ["Step 1 short point", "Step 2 short point", "Step 3 short point"],
+  "voiceover_text": "clear 20-25 second spoken script in simple Hindi/Hinglish or English",
   "mermaid_flowchart": "graph TD\\n  A[Start] --> B[AI Task] --> C[Done]"
 }
 """
@@ -78,17 +79,54 @@ except Exception:
     parsed = {
         "title": "AI Productivity Boost",
         "hook": "Save hours every day with AI",
-        "voiceover_text": cleaned[:400],
-        "mermaid_flowchart": "graph TD\n  A[Idea] --> B[AI Script] --> C[Video]",
+        "steps": ["Pick 1 repetitive task", "Automate with AI prompt", "Review & ship faster"],
+        "voiceover_text": cleaned[:350],
+        "mermaid_flowchart": "graph TD\n  A[Task] --> B[AI] --> C[Output]",
     }
 
 with open("latest_content.json", "w", encoding="utf-8") as f:
     json.dump(parsed, f, ensure_ascii=False, indent=2)
 
-title = str(parsed.get("title", "AI Productivity")).replace("'", "").replace(":", " -")[:60]
+title = str(parsed.get("title", "AI Productivity")).strip()[:55]
+hook = str(parsed.get("hook", "Save hours with smart AI")).strip()[:75]
+steps = parsed.get("steps") or ["Step 1: Plan", "Step 2: Generate", "Step 3: Publish"]
+steps = [str(s).strip()[:50] for s in steps[:3]]
 voice_text = str(parsed.get("voiceover_text", "AI tools can save hours of work every day."))
 
-# 1. Voiceover audio generate karna (gTTS via python)
+# 1. Visual slide card banana (Pillow agar available ho, warna fallback)
+slide_ready = False
+try:
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new("RGB", (1080, 1920), (15, 23, 42))
+    draw = ImageDraw.Draw(img)
+
+    font_title = ImageFont.load_default(size=54)
+    font_hook = ImageFont.load_default(size=34)
+    font_step = ImageFont.load_default(size=32)
+
+    # Top accent bar & title
+    draw.rounded_rectangle([70, 220, 1010, 440], radius=28, fill=(30, 41, 59), outline=(56, 189, 248), width=3)
+    draw.text((110, 260), title, fill=(248, 250, 252), font=font_title)
+    draw.text((110, 355), hook, fill=(125, 211, 252), font=font_hook)
+
+    # Flowchart boxes
+    y_pos = 560
+    for idx, step_text in enumerate(steps, start=1):
+        draw.rounded_rectangle([120, y_pos, 960, y_pos + 150], radius=24, fill=(30, 58, 138), outline=(147, 197, 253), width=2)
+        draw.text((155, y_pos + 52), f"{idx}. {step_text}", fill=(255, 255, 255), font=font_step)
+        if idx < len(steps):
+            draw.line([(540, y_pos + 150), (540, y_pos + 230)], fill=(56, 189, 248), width=6)
+            draw.polygon([(520, y_pos + 215), (560, y_pos + 215), (540, y_pos + 245)], fill=(56, 189, 248))
+        y_pos += 250
+
+    img.save("slide.png")
+    slide_ready = os.path.exists("slide.png")
+    print("Visual card generated:", slide_ready)
+except Exception as e:
+    print("Pillow slide fallback:", e)
+
+# 2. Voiceover audio generate karna
 audio_ok = False
 try:
     from gtts import gTTS
@@ -98,24 +136,35 @@ try:
     audio_ok = os.path.exists("voiceover.mp3") and os.path.getsize("voiceover.mp3") > 0
     print("Voiceover generated:", audio_ok)
 except Exception as e:
-    print("Voiceover generation fallback:", e)
+    print("Voiceover fallback:", e)
 
-# 2. Video banana (voiceover ke saath agar audio ban gaya ho)
-if audio_ok:
+# 3. Final 1080x1920 video banana
+if slide_ready and audio_ok:
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-loop", "1", "-i", "slide.png",
+        "-i", "voiceover.mp3",
+        "-c:v", "libx264", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k",
+        "-shortest", "output_reel.mp4"
+    ], check=True)
+elif audio_ok:
+    safe_title = title.replace("'", "").replace(":", " -")
     subprocess.run([
         "ffmpeg", "-y",
         "-f", "lavfi", "-i", "color=c=#0f172a:s=1080x1920:r=25",
         "-i", "voiceover.mp3",
-        "-vf", f"drawtext=text='{title}':fontcolor=white:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2",
+        "-vf", f"drawtext=text='{safe_title}':fontcolor=white:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k",
         "-shortest", "output_reel.mp4"
     ], check=True)
 else:
+    safe_title = title.replace("'", "").replace(":", " -")
     subprocess.run([
         "ffmpeg", "-y",
         "-f", "lavfi", "-i", "color=c=#0f172a:s=1080x1920:d=12:r=25",
-        "-vf", f"drawtext=text='{title}':fontcolor=white:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2",
+        "-vf", f"drawtext=text='{safe_title}':fontcolor=white:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2",
         "-c:v", "libx264", "-pix_fmt", "yuv420p",
         "output_reel.mp4"
     ], check=True)
