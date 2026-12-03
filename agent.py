@@ -6,9 +6,8 @@ import json
 
 api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
-# Pehle available models check karke compatible model chunte hain
 models_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-selected_model = "gemini-2.0-flash"
+selected_model = "gemini-2.5-flash"
 
 try:
     with urllib.request.urlopen(models_url) as resp:
@@ -16,7 +15,15 @@ try:
         for m in models_data.get("models", []):
             name = m.get("name", "")
             methods = m.get("supportedGenerationMethods", [])
-            if "generateContent" in methods and "flash" in name:
+            # Sirf normal text/multimodal model chunein (tts, audio, image, embedding skip karein)
+            if (
+                "generateContent" in methods
+                and "flash" in name
+                and "tts" not in name
+                and "audio" not in name
+                and "image" not in name
+                and "embedding" not in name
+            ):
                 selected_model = name.replace("models/", "")
                 break
 except Exception as e:
