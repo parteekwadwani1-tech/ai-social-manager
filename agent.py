@@ -1,9 +1,10 @@
+import json
 import os
+import re
 import subprocess
 import time
-import urllib.request
 import urllib.error
-import json
+import urllib.request
 
 api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
@@ -11,7 +12,7 @@ models_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_
 candidate_models = []
 
 try:
-    with urllib.request.urlopen(models_url) as resp:
+    with urllib.request.urlopen(models_url, timeout=20) as resp:
         models_data = json.loads(resp.read().decode("utf-8"))
         for m in models_data.get("models", []):
             name = m.get("name", "")
@@ -25,17 +26,19 @@ try:
 except Exception as e:
     print("Model list check warning:", e)
 
-# Default backup candidates
 for fallback in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]:
     if fallback not in candidate_models:
         candidate_models.append(fallback)
 
 prompt = """
-Give me 1 viral short video idea about AI productivity.
-Return strictly in JSON format with keys:
-- 'title': short catchy title
-- 'voiceover_text': 30-second engaging script
-- 'mermaid_flowchart': simple mermaid graph TD code explaining the concept
+Create 1 viral short video concept about AI productivity.
+Return strictly valid JSON (no markdown fences) with these exact keys:
+{
+  "title": "short catchy title (max 7 words)",
+  "hook": "1 punchy opening line",
+  "voiceover_text": "clear 20-30 second spoken script in simple Hindi/Hinglish or English",
+  "mermaid_flowchart": "graph TD\\n  A[Start] --> B[AI Task] --> C[Done]"
+}
 """
 
 payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
@@ -66,15 +69,55 @@ for model_name in candidate_models[:5]:
         break
 
 if not ai_reply:
-    raise RuntimeError("All candidate models experienced temporary errors; please re-run shortly.")
+    raise RuntimeError("Gemini API did not return content.")
 
-print("AI Generated Content:\n", ai_reply)
+cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", ai_reply.strip(), flags=re.IGNORECASE)
+try:
+    parsed = json.loads(cleaned)
+except Exception:
+    parsed = {
+        "title": "AI Productivity Boost",
+        "hook": "Save hours every day with AI",
+        "voiceover_text": cleaned[:400],
+        "mermaid_flowchart": "graph TD\n  A[Idea] --> B[AI Script] --> C[Video]",
+    }
 
-# Vertical Reel/Short (9:16) sample generate karna
-subprocess.run([
-    "ffmpeg", "-y", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=10",
-    "-vf", "drawtext=text='AI Automated Reel':fontcolor=white:fontsize=64:x=(w-text_w)/2:y=(h-text_h)/2",
-    "-c:v", "libx264", "-pix_fmt", "yuv420p", "output_reel.mp4"
-], check=True)
+with open("latest_content.json", "w", encoding="utf-8") as f:
+    json.dump(parsed, f, ensure_ascii=False, indent=2)
 
-print("Video successfully generated: output_reel.mp4")
+title = str(parsed.get("title", "AI Productivity")).replace("'", "").replace(":", " -")[:60]
+voice_text = str(parsed.get("voiceover_text", "AI tools can save hours of work every day."))
+
+# 1. Voiceover audio generate karna (gTTS via python)
+audio_ok = False
+try:
+    from gtts import gTTS
+    lang = "hi" if re.search(r"[\u0900-\u097F]", voice_text) else "en"
+    tts = gTTS(text=voice_text, lang=lang)
+    tts.save("voiceover.mp3")
+    audio_ok = os.path.exists("voiceover.mp3") and os.path.getsize("voiceover.mp3") > 0
+    print("Voiceover generated:", audio_ok)
+except Exception as e:
+    print("Voiceover generation fallback:", e)
+
+# 2. Video banana (voiceover ke saath agar audio ban gaya ho)
+if audio_ok:
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", "color=c=#0f172a:s=1080x1920:r=25",
+        "-i", "voiceover.mp3",
+        "-vf", f"drawtext=text='{title}':fontcolor=white:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k",
+        "-shortest", "output_reel.mp4"
+    ], check=True)
+else:
+    subprocess.run([
+        "ffmpeg", "-y",
+        "-f", "lavfi", "-i", "color=c=#0f172a:s=1080x1920:d=12:r=25",
+        "-vf", f"drawtext=text='{title}':fontcolor=white:fontsize=56:x=(w-text_w)/2:y=(h-text_h)/2",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        "output_reel.mp4"
+    ], check=True)
+
+print("Completed output_reel.mp4")
