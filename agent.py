@@ -1,5 +1,6 @@
 import os
 import subprocess
+import time
 import urllib.request
 import urllib.error
 import json
@@ -7,7 +8,7 @@ import json
 api_key = os.environ.get("GEMINI_API_KEY", "").strip()
 
 models_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-selected_model = "gemini-2.5-flash"
+candidate_models = []
 
 try:
     with urllib.request.urlopen(models_url) as resp:
@@ -15,23 +16,19 @@ try:
         for m in models_data.get("models", []):
             name = m.get("name", "")
             methods = m.get("supportedGenerationMethods", [])
-            # Sirf normal text/multimodal model chunein (tts, audio, image, embedding skip karein)
             if (
                 "generateContent" in methods
-                and "flash" in name
-                and "tts" not in name
-                and "audio" not in name
-                and "image" not in name
-                and "embedding" not in name
+                and any(tag in name for tag in ["flash", "pro"])
+                and not any(skip in name for skip in ["tts", "audio", "image", "embedding", "live"])
             ):
-                selected_model = name.replace("models/", "")
-                break
+                candidate_models.append(name.replace("models/", ""))
 except Exception as e:
     print("Model list check warning:", e)
 
-print("Using model:", selected_model)
-
-url = f"https://generativelanguage.googleapis.com/v1beta/models/{selected_model}:generateContent?key={api_key}"
+# Default backup candidates
+for fallback in ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]:
+    if fallback not in candidate_models:
+        candidate_models.append(fallback)
 
 prompt = """
 Give me 1 viral short video idea about AI productivity.
@@ -41,18 +38,37 @@ Return strictly in JSON format with keys:
 - 'mermaid_flowchart': simple mermaid graph TD code explaining the concept
 """
 
-data = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
-req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+payload = json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8")
+ai_reply = None
 
-try:
-    with urllib.request.urlopen(req) as response:
-        result = json.loads(response.read().decode("utf-8"))
-        ai_reply = result["candidates"][0]["content"]["parts"][0]["text"]
-        print("AI Generated Content:\n", ai_reply)
-except urllib.error.HTTPError as e:
-    body = e.read().decode("utf-8", errors="ignore")
-    print(f"Gemini API HTTP {e.code}: {body}")
-    raise
+for model_name in candidate_models[:5]:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+    for attempt in range(1, 4):
+        req = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                result = json.loads(response.read().decode("utf-8"))
+                ai_reply = result["candidates"][0]["content"]["parts"][0]["text"]
+                print(f"Success using model: {model_name} (attempt {attempt})")
+                break
+        except urllib.error.HTTPError as e:
+            body = e.read().decode("utf-8", errors="ignore")
+            print(f"Model {model_name} attempt {attempt} failed with HTTP {e.code}")
+            if e.code in (429, 500, 502, 503, 504):
+                time.sleep(3 * attempt)
+            else:
+                print("Details:", body)
+                break
+        except Exception as e:
+            print(f"Model {model_name} attempt {attempt} error: {e}")
+            time.sleep(2)
+    if ai_reply:
+        break
+
+if not ai_reply:
+    raise RuntimeError("All candidate models experienced temporary errors; please re-run shortly.")
+
+print("AI Generated Content:\n", ai_reply)
 
 # Vertical Reel/Short (9:16) sample generate karna
 subprocess.run([
