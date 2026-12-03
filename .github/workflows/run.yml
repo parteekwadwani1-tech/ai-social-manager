@@ -7,6 +7,10 @@ on:
         description: "Channel ID from CHANNELS_CONFIG"
         required: false
         default: "fund_challenge"
+      target_day:
+        description: "Optional specific Day number (e.g. 1, 2)"
+        required: false
+        default: ""
 
 jobs:
   generate-reel:
@@ -22,15 +26,16 @@ jobs:
 
       - name: Install FFmpeg and fonts
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core
 
       - name: Install Python dependencies
-        run: pip install gTTS pillow
+        run: pip install -q --no-cache-dir edge-tts pillow
 
       - name: Run agent
         env:
           CHANNEL_ID: ${{ inputs.channel_id || 'fund_challenge' }}
+          TARGET_DAY: ${{ inputs.target_day }}
         run: python3 agent.py
 
       - name: Upload reel artifact
